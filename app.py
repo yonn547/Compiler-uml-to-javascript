@@ -628,33 +628,83 @@ class UMLCompilerApp(ctk.CTk):
                 )
                 text_y += LINE_HEIGHT
 
+    def _draw_text_badge(
+        self,
+        canvas,
+        x,
+        y,
+        *,
+        text,
+        fill,
+        font,
+        anchor="center",
+        bg=DIAGRAM_BG,
+        outline="",
+        padding=2,
+    ):
+        item = canvas.create_text(x, y, text=text, fill=fill, font=font, anchor=anchor)
+        bbox = None
+        if hasattr(canvas, "bbox"):
+            bbox = canvas.bbox(item)
+        if bbox is not None:
+            x1, y1, x2, y2 = bbox
+            rect = canvas.create_rectangle(
+                x1 - padding,
+                y1 - padding,
+                x2 + padding,
+                y2 + padding,
+                fill=bg,
+                outline=outline,
+            )
+            if hasattr(canvas, "tag_lower"):
+                canvas.tag_lower(rect, item)
+        return item
+
+    def _edge_label_positions(self, edge, *, gap=12):
+        label_x = (edge.x1 + edge.x2) / 2
+        label_y = (edge.y1 + edge.y2) / 2
+        if edge.source == edge.target:
+            # Self-loop: place labels below the loop, stacked vertically.
+            base_y = edge.y1 + 46
+            return (label_x, base_y - gap), (label_x, base_y + gap)
+
+        dx = edge.x2 - edge.x1
+        dy = edge.y2 - edge.y1
+        length = (dx * dx + dy * dy) ** 0.5 or 1.0
+        nx, ny = -dy / length, dx / length
+        # Keep labels on opposite sides of the line to reduce overlap.
+        cardinality_pos = (label_x - nx * gap, label_y - ny * gap)
+        name_pos = (label_x + nx * gap, label_y + ny * gap)
+        return cardinality_pos, name_pos
+
     def _draw_diagram_labels(self, layout):
         for edge in layout.edges:
             if edge.kind == "generalization":
                 self._draw_diagram_arrow(edge.x2, edge.y2, edge.target_side)
                 continue
 
-            label_x = (edge.x1 + edge.x2) / 2
-            label_y = (edge.y1 + edge.y2) / 2
-            if edge.source == edge.target:
-                label_y = edge.y1 + 58
+            cardinality_pos, name_pos = self._edge_label_positions(edge)
             if edge.cardinality:
-                self.canvas_diagram.create_text(
-                    label_x,
-                    label_y - 15,
+                self._draw_text_badge(
+                    self.canvas_diagram,
+                    cardinality_pos[0],
+                    cardinality_pos[1],
                     text=f"[{edge.cardinality}]",
                     fill=DIAGRAM_OPERATION,
                     font=("Consolas", 9, "bold"),
-                    bbox=dict(fill=DIAGRAM_BG, outline=DIAGRAM_OPERATION),
+                    bg=DIAGRAM_BG,
+                    outline=DIAGRAM_OPERATION,
                 )
             if edge.label:
-                self.canvas_diagram.create_text(
-                    label_x,
-                    label_y,
+                self._draw_text_badge(
+                    self.canvas_diagram,
+                    name_pos[0],
+                    name_pos[1],
                     text=edge.label,
                     fill=DIAGRAM_TEXT,
                     font=("Consolas", 10, "bold"),
-                    bbox=dict(fill=DIAGRAM_BG, outline=""),
+                    bg=DIAGRAM_BG,
+                    outline="",
                 )
             self._draw_diagram_multiplicity(
                 edge.x1, edge.y1, edge.source_side, edge.source_multiplicity
@@ -880,20 +930,31 @@ class UMLCompilerApp(ctk.CTk):
                 )
                 text_y += STATE_LINE_HEIGHT
 
+    def _state_label_position(self, edge, *, offset=12):
+        label_x = (edge.x1 + edge.x2) / 2
+        label_y = (edge.y1 + edge.y2) / 2
+        if edge.is_self:
+            return label_x, edge.y1 + 46
+        dx = edge.x2 - edge.x1
+        dy = edge.y2 - edge.y1
+        length = (dx * dx + dy * dy) ** 0.5 or 1.0
+        nx, ny = -dy / length, dx / length
+        # Nudge label off the line so it doesn't sit on top of edge/node content.
+        return label_x + nx * offset, label_y + ny * offset
+
     def _draw_state_labels(self, layout):
         for edge in layout.edges:
-            label_x = (edge.x1 + edge.x2) / 2
-            label_y = (edge.y1 + edge.y2) / 2
-            if edge.is_self:
-                label_y = edge.y1 + 42
             if edge.label:
-                self.canvas_state.create_text(
+                label_x, label_y = self._state_label_position(edge)
+                self._draw_text_badge(
+                    self.canvas_state,
                     label_x,
                     label_y,
                     text=edge.label,
                     fill=DIAGRAM_TEXT,
                     font=("Consolas", 10, "bold"),
-                    bbox=dict(fill=DIAGRAM_BG, outline=""),
+                    bg=DIAGRAM_BG,
+                    outline="",
                 )
             self._draw_state_arrow(edge.x2, edge.y2, edge.target_side)
 

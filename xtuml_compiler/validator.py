@@ -44,12 +44,78 @@ def _check_statements(statements: list[Statement], diagnostics: Diagnostics, lin
         _check_statements(statement.orelse, diagnostics, current_line)
 
 
+_PRIMITIVE_TYPES = {
+    "any",
+    "array",
+    "bool",
+    "boolean",
+    "byte",
+    "char",
+    "date",
+    "datetime",
+    "dict",
+    "double",
+    "float",
+    "int",
+    "integer",
+    "list",
+    "long",
+    "map",
+    "number",
+    "object",
+    "real",
+    "set",
+    "short",
+    "string",
+    "str",
+    "timestamp",
+    "void",
+}
+
+
+def _normalize_type_name(type_name: str) -> str:
+    value = str(type_name or "").strip()
+    if not value:
+        return ""
+    # Tolerate simple wrappers like "list<string>" / "set<int>" / "map<string,int>".
+    if "<" in value:
+        value = value.split("<", 1)[0].strip()
+    # Tolerate "list of string" style by checking the first token.
+    parts = value.split()
+    return parts[0] if parts else value
+
+
+def _check_type_name(type_name: str, known_types: set[str], context: str, line: int, diagnostics: Diagnostics) -> None:
+    normalized = _normalize_type_name(type_name)
+    if not normalized or normalized.lower() in _PRIMITIVE_TYPES:
+        return
+    if normalized in known_types:
+        return
+    diagnostics.warning(
+        f"Tipe '{type_name}' pada {context} tidak dikenal; pastikan class/datatype sudah didefinisikan",
+        line=line,
+    )
+
+
 def validate(model: Model, diagnostics: Diagnostics | None = None) -> Diagnostics:
     """Validasi model. Diagnostics yang diberikan akan diisi (bukan diganti)."""
     diagnostics = diagnostics or Diagnostics()
     _check_name("Domain", model.name, 0, diagnostics)
 
+    known_types = {item.name for item in model.classes} | {item.name for item in model.datatypes}
+
     class_names: set[str] = set()
+    for datatype in model.datatypes:
+        datatype_line = getattr(datatype, "line", 0)
+        _check_name("Datatype", datatype.name, datatype_line, diagnostics)
+        _check_type_name(
+            datatype.base,
+            known_types,
+            f"datatype '{datatype.name}'",
+            datatype_line,
+            diagnostics,
+        )
+
     for class_def in model.classes:
         _check_name("Class", class_def.name, class_def.line, diagnostics)
         if class_def.name in class_names:
@@ -69,6 +135,13 @@ def validate(model: Model, diagnostics: Diagnostics | None = None) -> Diagnostic
                     line=attribute.line,
                 )
             attr_names.add(attribute.name)
+            _check_type_name(
+                attribute.type,
+                known_types,
+                f"attribute '{class_def.name}.{attribute.name}'",
+                attribute.line,
+                diagnostics,
+            )
             if attribute.default:
                 error = check_expression(attribute.default)
                 if error:
@@ -83,6 +156,13 @@ def validate(model: Model, diagnostics: Diagnostics | None = None) -> Diagnostic
                     line=operation.line,
                 )
             operation_names.add(operation.name)
+            _check_type_name(
+                operation.return_type,
+                known_types,
+                f"return type operation '{class_def.name}.{operation.name}'",
+                operation.line,
+                diagnostics,
+            )
             param_names: set[str] = set()
             for param in operation.params:
                 _check_name("Parameter", param.name, operation.line, diagnostics)
@@ -92,6 +172,13 @@ def validate(model: Model, diagnostics: Diagnostics | None = None) -> Diagnostic
                         line=operation.line,
                     )
                 param_names.add(param.name)
+                _check_type_name(
+                    param.type,
+                    known_types,
+                    f"parameter '{param.name}' pada operation '{class_def.name}.{operation.name}'",
+                    operation.line,
+                    diagnostics,
+                )
             _check_statements(operation.body, diagnostics, operation.line)
 
         sm_names: set[str] = set()
@@ -103,7 +190,7 @@ def validate(model: Model, diagnostics: Diagnostics | None = None) -> Diagnostic
                     line=machine.line,
                 )
             sm_names.add(machine.name)
-            _validate_state_machine(machine, class_def.name, diagnostics)
+            _validate_state_machine(machine, class_def.name, diagnostics, known_types)
 
     _validate_associations(model, diagnostics)
     _validate_instances(model, diagnostics)
@@ -111,7 +198,10 @@ def validate(model: Model, diagnostics: Diagnostics | None = None) -> Diagnostic
     return diagnostics
 
 
-def _validate_state_machine(machine, class_name: str, diagnostics: Diagnostics) -> None:
+def _validate_state_machine(
+    machine, class_name: str, diagnostics: Diagnostics, known_types: set[str] | None = None
+) -> None:
+    known_types = known_types or set()
     state_names = [state.name for state in machine.states]
     if len(set(state_names)) != len(state_names):
         diagnostics.error(
@@ -137,6 +227,15 @@ def _validate_state_machine(machine, class_name: str, diagnostics: Diagnostics) 
         diagnostics.error(f"Event duplikat di state machine '{machine.name}'", line=machine.line)
     for event in machine.events:
         _check_name("Event", event.name, event.line, diagnostics)
+        for param in event.params:
+            _check_name("Parameter", param.name, event.line, diagnostics)
+            _check_type_name(
+                param.type,
+                known_types,
+                f"parameter '{param.name}' pada event '{event.name}'",
+                event.line,
+                diagnostics,
+            )
 
     known_states = set(state_names)
     known_events = set(event_names)

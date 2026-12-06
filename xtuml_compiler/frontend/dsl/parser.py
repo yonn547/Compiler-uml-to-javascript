@@ -162,6 +162,7 @@ class DSLParser:
         return model
 
     def parse_body(self, model: Model, closing: str | None) -> None:
+        aborted_at_eof = False
         while self.current().type != "EOF":
             self.skip_blank()
             if self.current().type == "EOF" or (closing and self.current().value == closing):
@@ -182,8 +183,11 @@ class DSLParser:
                     self.error(f"Pernyataan '{keyword}' tidak dikenal di level domain")
                     self.skip_line()
             except ParseAbort:
+                if self.current().type == "EOF":
+                    aborted_at_eof = True
+                    break
                 self.skip_line()
-        if closing:
+        if closing and not aborted_at_eof:
             try:
                 self.expect("}")
             except ParseAbort:
@@ -212,6 +216,7 @@ class DSLParser:
         self.expect("{")
 
         class_def = ClassDef(name=name, base=base, line=line)
+        aborted_at_eof = False
         while self.current().type != "EOF" and self.current().value != "}":
             self.skip_blank()
             if self.current().type == "EOF" or self.current().value == "}":
@@ -236,8 +241,12 @@ class DSLParser:
                     self.error(f"Anggota class '{keyword}' tidak dikenal")
                     self.skip_line()
             except ParseAbort:
+                if self.current().type == "EOF":
+                    aborted_at_eof = True
+                    break
                 self.skip_line()
-        self.expect("}")
+        if not aborted_at_eof:
+            self.expect("}")
         return class_def
 
     def current_index_next(self) -> str:
@@ -312,6 +321,7 @@ class DSLParser:
         self.expect("{")
         machine = StateMachine(name=name, line=line)
 
+        aborted_at_eof = False
         while self.current().type != "EOF" and self.current().value != "}":
             self.skip_blank()
             if self.current().type == "EOF" or self.current().value == "}":
@@ -328,8 +338,12 @@ class DSLParser:
                     self.error(f"Anggota state machine '{keyword}' tidak dikenal")
                     self.skip_line()
             except ParseAbort:
+                if self.current().type == "EOF":
+                    aborted_at_eof = True
+                    break
                 self.skip_line()
-        self.expect("}")
+        if not aborted_at_eof:
+            self.expect("}")
         return machine
 
     def parse_state(self) -> State:
@@ -346,6 +360,7 @@ class DSLParser:
         state = State(name=name, initial=initial, final=final, line=line)
         if self.current().value == "{":
             self.advance()
+            aborted_at_eof = False
             while self.current().type != "EOF" and self.current().value != "}":
                 self.skip_blank()
                 if self.current().type == "EOF" or self.current().value == "}":
@@ -356,13 +371,21 @@ class DSLParser:
                     self.skip_line()
                     continue
                 self.advance()
-                self.expect(":")
-                statements = self.parse_statements({"exit", "}"})
+                try:
+                    self.expect(":")
+                    statements = self.parse_statements({"exit", "}"})
+                except ParseAbort:
+                    if self.current().type == "EOF":
+                        aborted_at_eof = True
+                        break
+                    self.skip_line()
+                    continue
                 if label == "entry":
                     state.entry.extend(statements)
                 else:
                     state.exit.extend(statements)
-            self.expect("}")
+            if not aborted_at_eof:
+                self.expect("}")
         return state
 
     def parse_event(self) -> EventDef:

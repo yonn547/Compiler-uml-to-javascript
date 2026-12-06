@@ -321,7 +321,9 @@ def build_class_diagram_layout(model: Model) -> DiagramLayout:
 
 
 def _puml_escape(value: object) -> str:
-    return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
+    # Jangan escape kutip ganda sebagai \" karena PlantUML akan menampilkannya
+    # apa adanya (mis. "NEW" menjadi \"NEW\"). Kutip tetap aman di konteks label/atribut.
+    return str(value).replace("\\", "\\\\").replace("\n", " ")
 
 
 def _puml_name(name: str) -> str:

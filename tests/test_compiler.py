@@ -224,6 +224,45 @@ class CompilerTests(unittest.TestCase):
             )
             self.assertTrue(output.stdout.strip().endswith("OK"), output.stdout)
 
+    def test_unknown_type_warning(self):
+        model = """
+        domain Demo {
+          class A {
+            attribute foo : Foo
+          }
+        }
+        """
+        result = compile_text(model, format="dsl")
+        warnings = [d.message for d in result.diagnostics.items if d.severity == "warning"]
+        self.assertTrue(
+            any("Tipe 'Foo'" in message and "tidak dikenal" in message for message in warnings),
+            warnings,
+        )
+
+    def test_missing_brace_reported_once(self):
+        model = """domain X {
+  class A {
+    attribute x : int
+"""
+        result = compile_text(model, format="dsl")
+        missing = [d for d in result.diagnostics.items if "Diharapkan '}'" in d.message]
+        self.assertEqual(len(missing), 1, [d.message for d in result.diagnostics.items])
+
+    def test_plantuml_string_default_not_backslash_escaped(self):
+        model = """domain D {
+  class Order {
+    attribute status : string = "NEW"
+  }
+}
+"""
+        result = compile_text(model, format="dsl")
+        self.assertTrue(result.ok, result.message)
+        from xtuml_compiler.diagram import to_plantuml
+
+        puml = to_plantuml(result.model)
+        self.assertIn('+ status : string = "NEW"', puml)
+        self.assertNotIn('\\"NEW\\"', puml)
+
     def test_cli(self):
         output = subprocess.run(
             [sys.executable, "-m", "xtuml_compiler", "check", str(DSL_MODEL)],

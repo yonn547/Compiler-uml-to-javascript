@@ -259,7 +259,8 @@ def build_state_machine_layout(state_machine: StateMachine) -> StateDiagramLayou
 
 
 def _escape(value: object) -> str:
-    return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
+    # Jangan escape kutip ganda sebagai \" karena PlantUML akan menampilkannya apa adanya.
+    return str(value).replace("\\", "\\\\").replace("\n", " ")
 
 
 def _mermaid_text(value: object) -> str:

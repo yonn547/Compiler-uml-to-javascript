@@ -160,6 +160,10 @@ class StateDiagramTests(unittest.TestCase):
                 self.items.clear()
 
             def create_text(self, *args, **kwargs):
+                allowed = {"text", "fill", "font", "anchor", "tags", "width", "justify"}
+                unknown = set(kwargs) - allowed
+                if unknown:
+                    raise TypeError(f"unsupported create_text options: {sorted(unknown)}")
                 self.items.append(("text", args, kwargs))
                 return len(self.items)
 
@@ -178,6 +182,25 @@ class StateDiagramTests(unittest.TestCase):
             def create_polygon(self, *args, **kwargs):
                 self.items.append(("poly", args, kwargs))
                 return len(self.items)
+
+            def bbox(self, item):
+                if 1 <= item <= len(self.items):
+                    kind, args, kwargs = self.items[item - 1]
+                    if kind == "text" and len(args) >= 2:
+                        x, y = args[0], args[1]
+                        text = str(kwargs.get("text", ""))
+                        w = max(20, len(text) * 7)
+                        h = 16
+                        anchor = kwargs.get("anchor", "center")
+                        if anchor == "w":
+                            return (x, y - h / 2, x + w, y + h / 2)
+                        if anchor == "e":
+                            return (x - w, y - h / 2, x, y + h / 2)
+                        return (x - w / 2, y - h / 2, x + w / 2, y + h / 2)
+                return None
+
+            def tag_lower(self, *_args, **_kwargs):
+                return None
 
             def configure(self, **kwargs):
                 self.config = kwargs
