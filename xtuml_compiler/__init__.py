@@ -23,6 +23,7 @@ from .diagram import (
 )
 from .frontend.dsl.parser import DSLParser
 from .frontend.json.parser import parse_json
+from .frontend.mermaid.parser import parse_mermaid
 from .frontend.plantuml.parser import parse_plantuml
 from .frontend.xml.parser import parse_xml
 from .ir.model import Model
@@ -37,7 +38,7 @@ from .validator import validate
 
 
 __version__ = "0.1.0"
-FORMATS = ("auto", "dsl", "json", "xml", "plantuml")
+FORMATS = ("auto", "dsl", "json", "xml", "plantuml", "mermaid")
 
 
 @dataclass
@@ -89,8 +90,16 @@ def detect_format(text: str) -> str:
         return "json"
     if clean.startswith("<"):
         return "xml"
+    if "@startuml" in clean or "@enduml" in clean:
+        return "plantuml"
+    if re.search(r"^\s*(classDiagram|stateDiagram(?:-v2)?)\b", clean, re.MULTILINE):
+        return "mermaid"
     if re.search(r"\bobject\s+\w+\s*\{", clean, re.IGNORECASE):
         return "plantuml"
+    if re.search(r"^\s*(class|abstract\s+class|interface|enum)\s+\w+", clean, re.MULTILINE):
+        # PlantUML class/state diagram biasanya memakai @startuml; blok class
+        # tanpa penanda itu tetap lebih aman diperlakukan sebagai DSL xtUML.
+        return "dsl"
     if re.search(r"\b(domain|class|association|state\s+machine)\b", clean, re.IGNORECASE):
         return "dsl"
     return "dsl"
@@ -136,6 +145,8 @@ def compile_text(
             model = parse_json(text, diagnostics, source)
         elif source_format == "xml":
             model = parse_xml(text, diagnostics, source)
+        elif source_format == "mermaid":
+            model = parse_mermaid(text, diagnostics, source)
         else:
             model = parse_plantuml(text, diagnostics, source)
     except (ValueError, ET.ParseError, TypeError) as exc:

@@ -102,7 +102,11 @@ def validate(model: Model, diagnostics: Diagnostics | None = None) -> Diagnostic
     diagnostics = diagnostics or Diagnostics()
     _check_name("Domain", model.name, 0, diagnostics)
 
-    known_types = {item.name for item in model.classes} | {item.name for item in model.datatypes}
+    known_types = (
+        {item.name for item in model.classes}
+        | {item.name for item in model.datatypes}
+        | {item.name for item in model.enums}
+    )
 
     class_names: set[str] = set()
     for datatype in model.datatypes:
@@ -115,6 +119,40 @@ def validate(model: Model, diagnostics: Diagnostics | None = None) -> Diagnostic
             datatype_line,
             diagnostics,
         )
+
+    enum_names: set[str] = set()
+    for enum_def in model.enums:
+        _check_name("Enumeration", enum_def.name, enum_def.line, diagnostics)
+        if enum_def.name in enum_names:
+            diagnostics.error(
+                f"Enumeration '{enum_def.name}' duplikat", line=enum_def.line
+            )
+        enum_names.add(enum_def.name)
+        if not enum_def.literals:
+            diagnostics.warning(
+                f"Enumeration '{enum_def.name}' tidak memiliki literal",
+                line=enum_def.line,
+            )
+        literals: set[str] = set()
+        for literal in enum_def.literals:
+            # Literal adalah metadata enumeration (ditampilkan di diagram),
+            # bukan identifier JavaScript, jadi tidak perlu di-mangle.
+            if not literal.strip():
+                diagnostics.error(
+                    f"Literal enumeration di '{enum_def.name}' tidak boleh kosong",
+                    line=enum_def.line,
+                )
+            elif any(char.isspace() for char in literal):
+                diagnostics.warning(
+                    f"Literal enumeration '{literal}' mengandung spasi",
+                    line=enum_def.line,
+                )
+            if literal in literals:
+                diagnostics.error(
+                    f"Literal '{literal}' duplikat di enumeration '{enum_def.name}'",
+                    line=enum_def.line,
+                )
+            literals.add(literal)
 
     for class_def in model.classes:
         _check_name("Class", class_def.name, class_def.line, diagnostics)
@@ -191,6 +229,19 @@ def validate(model: Model, diagnostics: Diagnostics | None = None) -> Diagnostic
                 )
             sm_names.add(machine.name)
             _validate_state_machine(machine, class_def.name, diagnostics, known_types)
+
+    datatype_names = {item.name for item in model.datatypes}
+    for enum_def in model.enums:
+        if enum_def.name in class_names:
+            diagnostics.error(
+                f"Enumeration '{enum_def.name}' bertabrakan dengan nama class",
+                line=enum_def.line,
+            )
+        if enum_def.name in datatype_names:
+            diagnostics.error(
+                f"Enumeration '{enum_def.name}' bertabrakan dengan nama datatype",
+                line=enum_def.line,
+            )
 
     _validate_associations(model, diagnostics)
     _validate_instances(model, diagnostics)

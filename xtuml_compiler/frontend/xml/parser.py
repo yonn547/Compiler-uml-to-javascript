@@ -12,6 +12,7 @@ from ...ir.model import (
     AttributeDef,
     ClassDef,
     DataType,
+    EnumType,
     EventDef,
     Instance,
     Link,
@@ -80,6 +81,10 @@ def parse_xml(text: str, diagnostics: Diagnostics | None = None, source: str = "
                     base=datatype.attrib.get("base", datatype.attrib.get("type", "string")),
                 )
             )
+        for enum_element in _children(
+            domain, "enum", "enumeration", "enumerated-type", "enumeratedType"
+        ):
+            model.enums.append(_parse_enum(enum_element))
         for class_element in _children(domain, "class"):
             model.classes.append(_parse_class(class_element, diagnostics, source))
         for assoc_element in _children(domain, "association"):
@@ -89,6 +94,27 @@ def parse_xml(text: str, diagnostics: Diagnostics | None = None, source: str = "
         for link_element in _children(domain, "link"):
             model.links.append(_parse_link(link_element))
     return model
+
+
+def _parse_enum(element: ET.Element) -> EnumType:
+    literals: list[str] = []
+    for child in element:
+        if _local(child.tag) not in ("literal", "value", "item", "constant"):
+            continue
+        text = child.attrib.get("name") or "".join(child.itertext())
+        text = text.strip()
+        if text:
+            literals.append(text)
+    raw = element.attrib.get("literals", element.attrib.get("values", ""))
+    if raw:
+        for part in raw.replace(";", ",").split(","):
+            value = part.strip()
+            if value and value not in literals:
+                literals.append(value)
+    return EnumType(
+        name=element.attrib.get("name", "Enumeration"),
+        literals=literals,
+    )
 
 
 def _parse_class(element: ET.Element, diagnostics: Diagnostics, source: str) -> ClassDef:

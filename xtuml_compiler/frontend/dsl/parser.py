@@ -30,6 +30,7 @@ from ...ir.model import (
     AttributeDef,
     ClassDef,
     DataType,
+    EnumType,
     EventDef,
     Instance,
     Link,
@@ -170,7 +171,13 @@ class DSLParser:
             keyword = self.current().value
             try:
                 if keyword == "datatype":
-                    model.datatypes.append(self.parse_datatype())
+                    parsed_type = self.parse_datatype()
+                    if isinstance(parsed_type, EnumType):
+                        model.enums.append(parsed_type)
+                    else:
+                        model.datatypes.append(parsed_type)
+                elif keyword in ("enum", "enumeration"):
+                    model.enums.append(self.parse_enum())
                 elif keyword == "class":
                     model.classes.append(self.parse_class())
                 elif keyword == "association":
@@ -193,16 +200,69 @@ class DSLParser:
             except ParseAbort:
                 pass
 
-    def parse_datatype(self) -> DataType:
+    def parse_datatype(self) -> DataType | EnumType:
         line = self.current().line
         self.advance()
         name = self.expect_ident().value
         base = "string"
         if self.current().value == "=":
             self.advance()
+            # Bentuk alternatif: `datatype Status = enum { NEW, PAID }`.
+            if self.current().value in ("enum", "enumeration"):
+                self.advance()
+                return EnumType(
+                    name=name, literals=self.parse_enum_literals(), line=line
+                )
             tokens = self.take_line()
             base = self.text(tokens) or "string"
         return DataType(name=name, base=base)
+
+    def parse_enum(self) -> EnumType:
+        line = self.current().line
+        self.advance()  # enum / enumeration
+        name = self.expect_ident().value
+        literals = self.parse_enum_literals()
+        return EnumType(name=name, literals=literals, line=line)
+
+    def parse_enum_literals(self) -> list[str]:
+        """Baca literal enumeration, baik dipisah koma maupun baris baru."""
+        if self.current().value == "=":
+            self.advance()
+        if self.current().value != "{":
+            tokens = self.take_line()
+            if not tokens:
+                self.error("Enumeration memerlukan daftar literal di dalam '{ ... }'")
+                raise ParseAbort()
+            return [token.value.strip('"\'') for token in tokens if token.type == "IDENT"]
+        self.advance()
+        literals: list[str] = []
+        pending: list[Token] = []
+        while True:
+            token = self.current()
+            if token.type == "EOF":
+                self.error("Blok enumeration tidak ditutup dengan '}'")
+                raise ParseAbort()
+            if token.value == "}":
+                self.advance()
+                break
+            if token.type == "NEWLINE" or token.value == ",":
+                self._append_enum_literal(literals, pending)
+                pending = []
+                self.advance()
+                continue
+            pending.append(token)
+            self.advance()
+        self._append_enum_literal(literals, pending)
+        return literals
+
+    def _append_enum_literal(self, literals: list[str], tokens: list[Token]) -> None:
+        if not tokens:
+            return
+        # Dukung bentuk `NEW` maupun `NEW = "new"`; nama literal diambil
+        # sebelum tanda '=' supaya nilai dokumentasi tidak mengubah nama.
+        value = tokens[0].value.strip('"\'')
+        if value and value not in literals:
+            literals.append(value)
 
     # ------------------------------------------------------------------ class
     def parse_class(self) -> ClassDef:

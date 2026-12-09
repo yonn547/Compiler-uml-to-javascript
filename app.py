@@ -20,6 +20,7 @@ SAMPLES = {
     "xtUML DSL": '''// Model xtUML lengkap dengan state machine
 domain Shop {
   datatype Money = real
+  enum OrderStatus { NEW, PAID, SHIPPED }
 
   class Customer {
     attribute id : string
@@ -48,6 +49,11 @@ domain Shop {
 
   class Order {
     attribute total : Money
+    attribute status : OrderStatus
+  }
+
+  class SpecialOrder extends Order {
+    attribute priority : int
   }
 
   association placedOrder between Customer.orders [0..*] and Order.customer [1]
@@ -82,16 +88,48 @@ domain Shop {
   </instance>
 </xtuml>
 ''',
-    "PlantUML": '''object user1 {
-  name = "Alice"
-  age = 28
+    "PlantUML": '''@startuml
+title Shop
+class Customer {
+  + id : string
+  + label() : string
 }
-
-object order1 {
-  total = 150000
+class Order {
+  + total : real
+  + status : OrderStatus
 }
-
-user1 -- order1 : placedOrder
+class SpecialOrder {
+  + priority : int
+}
+enum OrderStatus {
+  NEW
+  PAID
+  SHIPPED
+}
+Customer "1" -- "0..*" Order : placedOrder [1:N]
+Order <|-- SpecialOrder
+@enduml
+''',
+    "Mermaid": '''classDiagram
+  class Customer {
+    +string id
+    +label() string
+  }
+  class Order {
+    +real total
+    +OrderStatus status
+  }
+  class SpecialOrder {
+    +int priority
+  }
+  class OrderStatus {
+    +«enumeration»
+    NEW
+    PAID
+    SHIPPED
+  }
+  Customer "1" -- "0..*" Order : placedOrder [1:N]
+  Order <|-- SpecialOrder
 ''',
     "JSON": '''{
   "objects": [
@@ -123,6 +161,7 @@ FORMAT_MAP = {
     "JSON / IR": "json",
     "XML": "xml",
     "PlantUML": "plantuml",
+    "Mermaid": "mermaid",
 }
 TARGET_MAP = {"Node.js": "node", "Browser": "browser"}
 
@@ -130,6 +169,7 @@ DIAGRAM_BG = "#161b22"
 DIAGRAM_CLASS_BODY = "#21262d"
 DIAGRAM_CLASS_HEADER = "#2f81f7"
 DIAGRAM_DATATYPE_HEADER = "#8957e5"
+DIAGRAM_ENUM_HEADER = "#d29922"
 DIAGRAM_TEXT = "#f0f6fc"
 DIAGRAM_MUTED = "#a9b7c6"
 DIAGRAM_LINE = "#8b949e"
@@ -139,6 +179,7 @@ SAMPLE_FORMAT = {
     "xtUML DSL": "xtUML DSL",
     "xtUML XML": "XML",
     "PlantUML": "PlantUML",
+    "Mermaid": "Mermaid",
     "JSON": "JSON / IR",
     "XML": "XML",
 }
@@ -567,7 +608,13 @@ class UMLCompilerApp(ctk.CTk):
 
     def _draw_diagram_classes(self, layout):
         for box in layout.classes:
-            header = DIAGRAM_DATATYPE_HEADER if box.stereotype else DIAGRAM_CLASS_HEADER
+            stereotype = box.stereotype.strip("«»")
+            if stereotype == "enumeration":
+                header = DIAGRAM_ENUM_HEADER
+            elif stereotype == "datatype":
+                header = DIAGRAM_DATATYPE_HEADER
+            else:
+                header = DIAGRAM_CLASS_HEADER
             self.canvas_diagram.create_rectangle(
                 box.x,
                 box.y,
@@ -592,7 +639,7 @@ class UMLCompilerApp(ctk.CTk):
                 box.y + box.header_height,
                 fill=DIAGRAM_LINE,
             )
-            title = box.name + ("  «datatype»" if box.stereotype else "")
+            title = box.name + (f"  {box.stereotype}" if box.stereotype else "")
             self.canvas_diagram.create_text(
                 box.x + box.width / 2,
                 box.y + box.header_height / 2,
@@ -680,7 +727,8 @@ class UMLCompilerApp(ctk.CTk):
     def _draw_diagram_labels(self, layout):
         for edge in layout.edges:
             if edge.kind == "generalization":
-                self._draw_diagram_arrow(edge.x2, edge.y2, edge.target_side)
+                # Notasi UML generalization: segitiga berongga di sisi induk.
+                self._draw_diagram_arrow(edge.x2, edge.y2, edge.target_side, hollow=True)
                 continue
 
             cardinality_pos, name_pos = self._edge_label_positions(edge)
@@ -732,7 +780,7 @@ class UMLCompilerApp(ctk.CTk):
             font=("Consolas", 9, "bold"),
         )
 
-    def _draw_diagram_arrow(self, x, y, side):
+    def _draw_diagram_arrow(self, x, y, side, *, hollow=False):
         points = {
             "left": [(x, y), (x + 11, y - 6), (x + 11, y + 6)],
             "right": [(x, y), (x - 11, y - 6), (x - 11, y + 6)],
@@ -743,7 +791,7 @@ class UMLCompilerApp(ctk.CTk):
             return
         self.canvas_diagram.create_polygon(
             *(coord for point in points for coord in point),
-            fill=DIAGRAM_LINE,
+            fill=DIAGRAM_BG if hollow else DIAGRAM_LINE,
             outline=DIAGRAM_LINE,
         )
 

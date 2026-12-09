@@ -243,7 +243,21 @@ def _export_object(model: Model, esm: bool = False, include_machines: bool = Tru
         for class_def in model.classes
         if class_def.state_machines
     )
-    head = "const UmlModel = {"
+    enums = ", ".join(
+        f"{json.dumps(enum.name)}: [{', '.join(json.dumps(literal) for literal in enum.literals)}]"
+        for enum in model.enums
+    )
+    parts = [
+        f"  domain: {json.dumps(model.name, ensure_ascii=False)}",
+        f"  classes: {{ {classes} }}",
+        f"  associations: {{ {associations} }}",
+        f"  instances: {{ {instances} }}",
+    ]
+    if enums:
+        # Metadata enumeration, bukan konversi menjadi `enum` JavaScript.
+        parts.append(f"  enums: {{ {enums} }}")
+    if include_machines and machines:
+        parts.append(f"  stateMachines: {{ {machines} }}")
     if esm:
         tail = "export { UmlModel };"
     else:
@@ -251,15 +265,7 @@ def _export_object(model: Model, esm: bool = False, include_machines: bool = Tru
             'if (typeof module !== "undefined" && module.exports) module.exports = UmlModel;\n'
             'if (typeof window !== "undefined") window.UmlModel = UmlModel;'
         )
-    return (
-        f"{head}\n"
-        f"  domain: {json.dumps(model.name, ensure_ascii=False)},\n"
-        f"  classes: {{ {classes} }},\n"
-        f"  associations: {{ {associations} }},\n"
-        f"  instances: {{ {instances} }}"
-        + (f",\n  stateMachines: {{ {machines} }}\n" if include_machines else "\n")
-        + f"}};\n{tail}"
-    )
+    return "const UmlModel = {\n" + ",\n".join(parts) + f"\n}};\n{tail}"
 
 
 def generate_bundle(model: Model, target: str = "node") -> str:

@@ -7,6 +7,8 @@ File berekstensi `.xtuml`. Komentar: `# ...` atau `// ...`. Pernyataan diakhiri 
 ```txt
 domain <NamaDomain> {
   datatype <Nama> = <tipe dasar>
+  enum <Nama> { <LITERAL>, ... }
+  datatype <NamaEnum> = enum { <LITERAL>, ... }
 
   class <Nama> [extends <Induk>] {
     attribute <nama> : <tipe> [= <ekspresi>]
@@ -41,6 +43,19 @@ domain <NamaDomain> {
 
 **Semantics association**: `<roleA>` dipasang sebagai property pada `ClassA`, dan `<multA>` menentukan berapa banyak objek `ClassB` yang bisa ditautkan dari satu objek `ClassA`. Jadi `Customer.orders [0..*]` berarti `customer.orders` adalah array; `Order.customer [1]` berarti `order.customer` satu objek (atau `null`).
 
+**Generalisasi/spesialisasi**: `class Student extends Person { ... }`. Class anak mewarisi atribut/operasi JavaScript dan digambar sebagai relasi generalisasi (`Person <|-- Student`) di PlantUML/Mermaid.
+
+**Enumerated type**: enum ditulis langsung di diagram sebagai `«enumeration»` beserta literalnya. Compiler **tidak** mengubahnya menjadi `enum` JavaScript; literal tetap tersedia sebagai metadata `UmlModel.enums`. Contoh:
+
+```txt
+enum Status { NEW, PAID, SHIPPED }
+datatype Priority = enum { LOW, HIGH }
+
+class Order {
+  attribute status : Status
+}
+```
+
 ### Action language yang didukung
 
 | Pernyataan | Contoh | Output JS |
@@ -65,8 +80,13 @@ Ekspresi: literal string/number/boolean/null, `self`, atribut, operator `+ - * /
 ```xml
 <xtuml name="Shop">
   <datatype name="Money" base="real"/>
+  <enum name="Status">
+    <literal>NEW</literal>
+    <literal>PAID</literal>
+  </enum>
   <class name="Order">
     <attribute name="total" type="Money"/>
+    <attribute name="status" type="Status"/>
     <state-machine name="lifecycle">
       <event name="confirm"/>
       <state name="pending" initial="true">
@@ -99,9 +119,62 @@ Format lama `<uml><object .../><link .../></uml>` juga masih diterima dan diubah
 
 ## 3. JSON / IR kanonik
 
-Gunakan hasil `--ir` atau tombol *Simpan IR*. Root memiliki `"kind": "xtuml-model"`, `"version": 1`, dan array `classes`, `associations`, `instances`, `links`, `datatypes`. Format lama `{"objects": [...], "links": [...]}` juga diterima.
+Gunakan hasil `--ir` atau tombol *Simpan IR*. Root memiliki `"kind": "xtuml-model"`, `"version": 1`, dan array `classes`, `associations`, `instances`, `links`, `datatypes`, `enums`. Format lama `{"objects": [...], "links": [...]}` juga diterima.
 
-## 4. PlantUML (kompatibel lama)
+Contoh potongan `enums`:
+
+```json
+"enums": [
+  {"name": "Status", "literals": ["NEW", "PAID"], "line": 2}
+]
+```
+
+## 4. PlantUML
+
+Parser PlantUML menerima tiga jenis diagram.
+
+### 4a. Class diagram (dukungan penuh)
+
+```txt
+@startuml
+class Customer {
+  + id : string
+  + label() : string
+}
+class Order {
+  + total : real
+  + status : Status
+}
+class SpecialOrder {
+  + priority : int
+}
+enum Status {
+  NEW
+  PAID
+}
+Customer "1" -- "0..*" Order : placedOrder [1:N]
+Order <|-- SpecialOrder
+@enduml
+```
+
+Yang dibaca: `class`/`abstract class`/`interface`, `enum` + literal, atribut, operasi, **asosiasi dengan multiplicity**, **kardinalitas** (`[1:N]` pada label hanya informasi; nilai sebenarnya dihitung dari multiplicity), dan **generalisasi/spesialisasi** (`Base <|-- Child`). Hasil ekspor compiler dapat di-parse kembali (roundtrip).
+
+### 4b. State diagram
+
+```txt
+@startuml
+title Customer.lifecycle
+state "new" as state_0
+state "active" as state_1
+state_1 --> [*]
+[*] --> state_0
+state_0 --> state_1 : activate [self.name != ""]
+@enduml
+```
+
+State awal (`[*] -->`), state akhir (`--> [*]`), alias, transisi, event, dan guard dibaca. Nama class/state machine diambil dari `title` (`Class.machine`).
+
+### 4c. Object diagram lama
 
 ```txt
 object user1 {
@@ -109,11 +182,45 @@ object user1 {
   age = 28
 }
 
-class Order {
-  total : real
+object order1 {
+  total = 150000
 }
 
 user1 -- order1 : placedOrder
 ```
 
 Object diubah menjadi instance + class otomatis; link diubah menjadi association + link instance.
+
+## 5. Mermaid
+
+Hasil ekspor Mermaid juga dapat dibaca kembali.
+
+```txt
+classDiagram
+  class Customer {
+    +string id
+    +label() string
+  }
+  class Order {
+    +real total
+  }
+  class Status {
+    +«enumeration»
+    NEW
+    PAID
+  }
+  Customer "1" -- "0..*" Order : placedOrder [1:N]
+  Order <|-- SpecialOrder
+```
+
+State diagram:
+
+```txt
+stateDiagram-v2
+  %% Customer.lifecycle
+  state "new" as state_0
+  state "active" as state_1
+  state_1 --> [*]
+  [*] --> state_0
+  state_0 --> state_1 : activate [self.name != '']
+```

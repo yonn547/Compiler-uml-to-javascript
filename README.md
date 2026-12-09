@@ -8,8 +8,8 @@ source → parser → IR kanonik → validator → generator → JS bundle / pro
 
 ## Fitur yang sudah ada
 
-- **4 format input**: DSL xtUML berbasis teks, XML xtUML terstruktur, JSON/IR kanonik, dan PlantUML object diagram (kompatibel dengan input lama).
-- **IR kanonik** berbentuk JSON (`--emit-ir` / tombol *Simpan IR*) yang bisa di-roundtrip.
+- **5 format input**: DSL xtUML berbasis teks, XML xtUML terstruktur, JSON/IR kanonik, PlantUML (class/object/state diagram), dan Mermaid (class/state diagram). Parser diagram dapat membaca kembali hasil ekspor compiler (roundtrip).
+- **IR kanonik** berbentuk JSON (`--ir` / tombol *Simpan IR*) yang bisa di-roundtrip, termasuk enumerated type.
 - **Parser berbasis lexer** dengan posisi baris/kolom (bukan regex), termasuk escape string dan komentar.
 - **Validasi semantik**: duplikat nama, referensi class/instance/association, multiplicity, state machine (initial state, event, transisi, state unreachable), ekspresi action language.
 - **Generator JavaScript**: class ES6,runtime association + navigasi role, state machine engine + event queue sederhana, action language (`log`, `let`, assignment, `if`, `while`, `create`, `delete`, `link`, `unlink`, `generate`, `return`).
@@ -17,7 +17,9 @@ source → parser → IR kanonik → validator → generator → JS bundle / pro
   - bundle satu file `.js` (bisa dipakai di Node via `require` atau browser via `window.UmlModel`);
   - project multi-file ESM (`package.json`, `src/runtime.js`, `src/classes/*.js`, `src/model.js`, `src/index.js`).
 - **GUI** CustomTkinter: editor, diagnostics, pemilih format/target, contoh model, salin/simpan JS, simpan IR.
-- **Class diagram** di panel hasil (tab *Class Diagram*): class + atribut + operasi + state machine, datatype, asosiasi dengan multiplicity, kardinalitas relasi (`[1:1]`, `[1:N]`, `[N:1]`, `[N:M]`), dan generalisasi (`extends`) digambar langsung di canvas. Tombol *Salin PUML* / *Simpan .puml* tersedia di tab tersebut; label kardinalitas juga ikut diekspor ke PlantUML/Mermaid.
+- **Class diagram** di panel hasil (tab *Class Diagram*): class + atribut + operasi + state machine, datatype, enumerated type (`«enumeration»` beserta literal), asosiasi dengan multiplicity, kardinalitas relasi (`[1:1]`, `[1:N]`, `[N:1]`, `[N:M]`), serta generalisasi/spesialisasi (`extends`) digambar langsung di canvas. Tombol *Salin PUML* / *Simpan .puml* tersedia di tab tersebut; label kardinalitas juga ikut diekspor ke PlantUML/Mermaid.
+- **Enumerated type tidak dikonversi menjadi `enum` JavaScript**: literal tetap tersimpan di IR dan digambar langsung sebagai enumeration. Kode JavaScript hanya mengekspos metadata `UmlModel.enums`.
+- **Parsing diagram**: PlantUML class diagram (class/enum, atribut/operasi, asosiasi + multiplicity, generalisasi) dan state diagram, serta Mermaid `classDiagram`/`stateDiagram-v2`, dapat dibaca dan dikonversi kembali ke IR.
 - **State diagram** di tab *State Diagram*: pilih state machine (`Class.machine`), lihat state awal/akhir, transisi + guard, self-transition, serta action `entry`/`exit`. Bisa disalin/disimpan sebagai PlantUML; CLI juga bisa mengekspor PlantUML/Mermaid.
 - **Highlight error/peringatan langsung di editor** (baris bermasalah diberi warna; klik 2× diagnostics untuk lompat ke baris).
 - **Simulator interaktif** di tab *Simulator*: pilih instance, kirim event dengan payload JSON, lihat state/atribut/association dan log `console.log`, reset state. Simulator dijalankan sebagai proses Node yang tetap hidup antar-perintah.
@@ -72,7 +74,7 @@ python -m xtuml_compiler compile examples/shop.xtuml --diagram dist/shop.mmd
 python -m xtuml_compiler compile examples/shop.xtuml --state-diagram dist/state.puml
 ```
 
-Opsi penting: `--format {auto,dsl,json,xml,plantuml}`, `--target {node,browser}`, `--project`, `--ir`, `--diagram`, `--diagram-format {auto,plantuml,mermaid}`, `--state-diagram`, `--state-diagram-format {auto,plantuml,mermaid}`, `--quiet`.
+Opsi penting: `--format {auto,dsl,json,xml,plantuml,mermaid}`, `--target {node,browser}`, `--project`, `--ir`, `--diagram`, `--diagram-format {auto,plantuml,mermaid}`, `--state-diagram`, `--state-diagram-format {auto,plantuml,mermaid}`, `--quiet`.
 
 ## Contoh pemakaian hasil compile
 
@@ -107,7 +109,8 @@ xtuml_compiler/
     dsl/{lexer,parser}.py      parser DSL xtUML
     json/parser.py             JSON/IR + object diagram lama
     xml/parser.py              XML xtUML + XML lama
-    plantuml/parser.py         PlantUML object diagram
+    plantuml/parser.py         PlantUML class/object/state diagram
+    mermaid/parser.py          Mermaid classDiagram/stateDiagram-v2
     common.py                  adapter format lama → IR
   backend/js/
     expression.py              action language → ekspresi JS

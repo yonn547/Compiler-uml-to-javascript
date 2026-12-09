@@ -137,6 +137,20 @@ class DataType:
 
 
 @dataclass
+class EnumType:
+    """Enumerated type yang tetap ditampilkan sebagai enumeration di diagram.
+
+    Literal disimpan apa adanya; generator JavaScript tidak mengubahnya menjadi
+    ``enum`` JavaScript. Dengan begitu diagram tetap merepresentasikan tipe
+    enumerasi dari model, bukan hasil konversi kode.
+    """
+
+    name: str
+    literals: list[str] = field(default_factory=list)
+    line: int = 0
+
+
+@dataclass
 class Model:
     name: str
     classes: list[ClassDef] = field(default_factory=list)
@@ -144,12 +158,19 @@ class Model:
     instances: list[Instance] = field(default_factory=list)
     links: list[Link] = field(default_factory=list)
     datatypes: list[DataType] = field(default_factory=list)
+    enums: list[EnumType] = field(default_factory=list)
     source_type: str = "xtUML"
 
     def find_class(self, name: str) -> ClassDef | None:
         for class_def in self.classes:
             if class_def.name == name:
                 return class_def
+        return None
+
+    def find_enum(self, name: str) -> EnumType | None:
+        for enum_def in self.enums:
+            if enum_def.name == name:
+                return enum_def
         return None
 
     def find_instance(self, name: str) -> Instance | None:
@@ -233,6 +254,27 @@ class Model:
                 line=item.get("line", 0),
             )
 
+        def build_enum(item: dict[str, Any], name: str = "") -> EnumType:
+            item = dict(item)
+            literals = item.get("literals", item.get("values", []))
+            if isinstance(literals, str):
+                literals = [part.strip() for part in literals.split(",") if part.strip()]
+            allowed = {"name", "literals", "line"}
+            data_enum = {k: v for k, v in item.items() if k in allowed}
+            data_enum["name"] = data_enum.get("name") or name or "Enumeration"
+            data_enum["literals"] = [str(value) for value in literals]
+            return EnumType(**data_enum)
+
+        raw_enums = data.get("enums", data.get("enum", []))
+        if isinstance(raw_enums, dict):
+            # Bentuk ringkas `{"Status": ["NEW", "PAID"]}`.
+            enum_items = [
+                {"name": key, "literals": value}
+                for key, value in raw_enums.items()
+            ]
+        else:
+            enum_items = list(raw_enums or [])
+
         return cls(
             name=data.get("name", "Model"),
             classes=[build_class(item) for item in data.get("classes", [])],
@@ -240,5 +282,6 @@ class Model:
             instances=[build_instance(item) for item in data.get("instances", [])],
             links=[Link(**item) for item in data.get("links", [])],
             datatypes=[DataType(**item) for item in data.get("datatypes", [])],
+            enums=[build_enum(item) for item in enum_items],
             source_type=data.get("source_type", "xtUML"),
         )

@@ -146,6 +146,20 @@ def collect_classes(model: Model) -> list[_BoxSpec]:
         )
         seen.add(class_def.name)
 
+    for enum_def in model.enums:
+        if enum_def.name in seen:
+            continue
+        # Enumerated type ditampilkan langsung sebagai kotak «enumeration»
+        # beserta literalnya, bukan class hasil konversi kode.
+        specs.append(
+            _BoxSpec(
+                name=enum_def.name,
+                attributes=tuple(enum_def.literals),
+                stereotype="«enumeration»",
+            )
+        )
+        seen.add(enum_def.name)
+
     for datatype in model.datatypes:
         if datatype.name in seen:
             continue
@@ -339,6 +353,13 @@ def to_plantuml(model: Model, title: str | None = None) -> str:
     lines.append("skinparam classAttributeIconSize 0")
 
     for spec in collect_classes(model):
+        if spec.stereotype.strip("«»") == "enumeration":
+            # PlantUML punya notasi enum khusus; literal ditulis tanpa `+`.
+            lines.append(f"enum {_puml_name(spec.name)} {{")
+            for literal in spec.attributes:
+                lines.append(f"  {_puml_escape(literal)}")
+            lines.append("}")
+            continue
         stereotype = f" <<{spec.stereotype.strip('«»')}>>" if spec.stereotype else ""
         lines.append(f"class {_puml_name(spec.name)}{stereotype} {{")
         for attribute in spec.attributes:
@@ -387,10 +408,13 @@ def to_mermaid(model: Model) -> str:
     lines = ["classDiagram"]
     for spec in collect_classes(model):
         lines.append(f"  class {_mermaid_name(spec.name)} {{")
+        is_enum = spec.stereotype.strip("«»") == "enumeration"
         if spec.stereotype:
             lines.append(f"    +{spec.stereotype}")
         for attribute in spec.attributes:
-            lines.append(f"    {_mermaid_member(attribute)}")
+            # Literal enumeration ditulis apa adanya, bukan sebagai member
+            # bertipe seperti atribut class.
+            lines.append(f"    {attribute}" if is_enum else f"    {_mermaid_member(attribute)}")
         for operation in spec.operations:
             if " : " in operation:
                 signature, return_type = operation.split(" : ", 1)

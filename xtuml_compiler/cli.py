@@ -74,7 +74,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "formats":
         print("Format didukung: " + ", ".join(FORMATS))
-        print("Input: DSL xtUML, JSON/IR, XML xtUML, PlantUML object diagram")
+        print(
+            "Input: DSL xtUML, JSON/IR, XML xtUML, PlantUML (class/object/state), "
+            "Mermaid (class/state)"
+        )
         return 0
     if args.command is None:
         parser.print_help()
